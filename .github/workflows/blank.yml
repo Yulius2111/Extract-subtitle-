@@ -1,0 +1,58 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Auto-extract zip (jika ada di root repo)
+        run: |
+          ZIP=$(ls -1 *.zip 2>/dev/null | head -n1 || true)
+          if [ -n "$ZIP" ]; then
+            echo "Extract: $ZIP"
+            mkdir -p _x
+            unzip -q -o "$ZIP" -d _x
+            SETTINGS=$(find _x -name settings.gradle.kts | head -n1)
+            if [ -z "$SETTINGS" ]; then echo "settings.gradle.kts tidak ada di zip"; exit 1; fi
+            echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
+          else
+            echo "PROJECT_DIR=." >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build debug APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle assembleDebug --no-daemon
+
+      - name: Kumpulkan APK
+        run: |
+          mkdir -p out
+          cp "$(find "$PROJECT_DIR" -path '*outputs/apk/debug/*.apk' | head -n1)" out/MkvSubExtractor.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MkvSubExtractor-apk
+          path: out/MkvSubExtractor.apk
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: MKV Subtitle Extractor build ${{ github.run_number }}
+          files: out/MkvSubExtractor.apk
